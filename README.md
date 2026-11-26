@@ -320,3 +320,7 @@ tests/                # automated tests
 scripts/migrate_database.py # PostgreSQL migration without deleting the source
 render.yaml           # Render configuration
 ```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
