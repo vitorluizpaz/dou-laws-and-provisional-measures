@@ -1,58 +1,58 @@
-# DOU Leis e MPs
+# DOU Laws and Provisional Measures
 
-Bot que monitora a Seção 1 do Diário Oficial da União, identifica novas **Leis** e **Medidas Provisórias**, armazena os resultados em PostgreSQL e publica cada item novo em um grupo ou canal do Telegram.
+A bot that monitors Section 1 of Brazil's federal gazette (Diário Oficial da União, DOU), identifies new **Laws** and **Provisional Measures**, stores the results in PostgreSQL, and publishes each new item to a Telegram group or channel.
 
-## O que a aplicação faz
+## What the application does
 
-1. Consulta o portal oficial do DOU para uma data.
-2. Localiza publicações cujo título contém `Lei` ou `Medida Provisória`.
-3. Normaliza e remove duplicatas pelo fingerprint do item.
-4. Salva título, tipo, número, data e link oficial no banco.
-5. Envia ao Telegram somente publicações ainda não enviadas.
-6. Registra cada envio para não publicar a mesma lei duas vezes.
+1. Queries the official DOU portal for a given date.
+2. Finds publications whose title contains `Lei` or `Medida Provisória`.
+3. Normalizes items and removes duplicates using a content fingerprint.
+4. Stores the title, type, number, date, and official link in the database.
+5. Sends only publications that have not yet been delivered to Telegram.
+6. Records every delivery so the same law is never published twice.
 
-A mensagem enviada ao Telegram contém o título da publicação e um link **Clique para ler** que aponta para a fonte oficial. O sistema não replica o texto integral do ato.
+The Telegram message contains the publication title and a **Clique para ler** ("Click to read") link pointing to the official source. The system does not reproduce the full text of the act.
 
-## Arquitetura
+## Architecture
 
 ```text
-Cloudflare Cron (09:50 e 09:57) → acorda Render
+Cloudflare Cron (09:50 and 09:57) → wakes Render
                                          |
                                          v
                              FastAPI + APScheduler (10:00)
                                          ^
                                          |
-GitHub Actions (10:17 e 10:47) → coleta de reserva
-                             (inclui fallback de rede)
+GitHub Actions (10:17 and 10:47) → backup scrape
+                             (includes network fallback)
 
-FastAPI → PostgreSQL (publicações e envios) → Telegram Bot API
-       └→ GET /api/laws (consulta autenticada)
+FastAPI → PostgreSQL (publications and deliveries) → Telegram Bot API
+       └→ GET /api/laws (authenticated query)
 ```
 
-O Worker acorda o Render antes do agendamento interno; o GitHub Actions faz as tentativas de reserva caso o horário principal não funcione. O workflow também confirma que o bot ainda tem direito de publicar, mesmo em dias sem leis novas.
+The Worker wakes Render before the internal schedule; GitHub Actions provides backup attempts if the primary time fails. The workflow also confirms that the bot still has permission to publish, even on days with no new laws.
 
-## Interface web
+## Web interface
 
-A página inicial está disponível em:
+The landing page is available at:
 
 ```text
 https://dou-leis-mps.onrender.com/
 ```
 
-Ela mostra:
+It shows:
 
-- status do serviço;
-- horário diário e fuso horário configurados;
-- indicador de conexão com o Telegram;
-- contador regressivo para a próxima verificação estimada;
-- execução manual por data;
-- lista de publicações salvas.
+- service status;
+- the configured daily time and time zone;
+- a Telegram connection indicator;
+- a countdown to the next estimated check;
+- manual execution by date;
+- the list of stored publications.
 
-O contador é uma estimativa visual baseada no horário diário configurado. A execução real é feita pelo agendador interno e pelo workflow diário.
+The countdown is a visual estimate based on the configured daily time. The actual run is performed by the internal scheduler and the daily workflow.
 
-## Rodar localmente
+## Run locally
 
-Requisitos: Python 3.11+ e, opcionalmente, PostgreSQL. Para desenvolvimento, SQLite é usado automaticamente quando `DATABASE_URL` não é informado.
+Requirements: Python 3.11+ and, optionally, PostgreSQL. For development, SQLite is used automatically when `DATABASE_URL` is not set.
 
 ```bash
 python3 -m venv .venv
@@ -63,46 +63,46 @@ cp .env.example .env
 uvicorn app.main:app --reload
 ```
 
-Abra `http://127.0.0.1:8000/`. A documentação interativa da API fica em `http://127.0.0.1:8000/docs`.
+Open `http://127.0.0.1:8000/`. The interactive API documentation is at `http://127.0.0.1:8000/docs`.
 
-A documentação interativa fica desativada por padrão. Para habilitá-la localmente, defina `ENABLE_DOCS=true` no `.env` e reinicie o servidor. Não habilite essa opção em produção sem necessidade.
+The interactive documentation is disabled by default. To enable it locally, set `ENABLE_DOCS=true` in `.env` and restart the server. Do not enable this option in production unless necessary.
 
-Para executar uma coleta local:
+To run a local scrape:
 
 ```bash
 python -m app.cli scrape --date 2026-09-20
 ```
 
-Para rodar os testes:
+To run the tests:
 
 ```bash
 PYTHONPATH=. .venv/bin/pytest -q
 ```
 
-## Variáveis de ambiente
+## Environment variables
 
-Copie `.env.example` e preencha os valores no ambiente local ou no Render. Nunca coloque secrets no GitHub, no HTML ou em commits.
+Copy `.env.example` and fill in the values in your local environment or on Render. Never put secrets in GitHub, HTML, or commits.
 
-| Variável | Obrigatória | Função |
+| Variable | Required | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` | Produção | URL do PostgreSQL. SQLite serve para desenvolvimento. |
-| `ALLOWED_HOSTS` | Não | Hosts aceitos pelo servidor. Inclua o domínio público e hosts locais separados por vírgula. |
-| `READ_API_KEY` | Sim | Autoriza consultas em `/api/laws` e `/api/runs`. |
-| `SCRAPE_API_KEY` | Sim | Autoriza execuções em `/api/scrape`. Deve ser diferente da READ key. |
-| `TELEGRAM_BOT_TOKEN` | Para publicar | Token criado pelo @BotFather. |
-| `TELEGRAM_CHAT_ID` | Para publicar | ID do canal/grupo, por exemplo `-100...`, ou `@username` em canal público. |
-| `TELEGRAM_PUBLIC_URL` | Não | Link público ou convite `https://t.me/...` usado no botão da landing page. Se vazio, o sistema tenta obter o link pelo Bot API. |
-| `SCRAPE_INTERVAL_MINUTES` | Compatibilidade | Mantida como `1440` para indicar um ciclo diário. O horário fixo é definido pelas duas variáveis abaixo. |
-| `SCRAPE_HOUR` | Não | Hora da coleta no fuso configurado. Padrão: `8`. |
-| `SCRAPE_MINUTE` | Não | Minuto da coleta. Padrão: `0`. |
-| `ENABLE_DOCS` | Não | Habilita `/docs`, `/redoc` e `/openapi.json`. Padrão: `false`. |
-| `TIMEZONE` | Não | Fuso horário. Padrão: `America/Sao_Paulo`. |
-| `DOU_BASE_URL` | Não | Endpoint da leitura do DOU. |
-| `REQUEST_TIMEOUT` | Não | Timeout das requisições externas. |
+| `DATABASE_URL` | Production | PostgreSQL URL. SQLite works for development. |
+| `ALLOWED_HOSTS` | No | Hosts accepted by the server. Include the public domain and local hosts, separated by commas. |
+| `READ_API_KEY` | Yes | Authorizes queries to `/api/laws` and `/api/runs`. |
+| `SCRAPE_API_KEY` | Yes | Authorizes runs via `/api/scrape`. Must differ from the read key. |
+| `TELEGRAM_BOT_TOKEN` | For publishing | Token created by @BotFather. |
+| `TELEGRAM_CHAT_ID` | For publishing | Channel/group ID, for example `-100...`, or `@username` for a public channel. |
+| `TELEGRAM_PUBLIC_URL` | No | Public link or invite `https://t.me/...` used by the landing-page button. If empty, the system tries to obtain the link via the Bot API. |
+| `SCRAPE_INTERVAL_MINUTES` | Compatibility | Kept as `1440` to indicate a daily cycle. The fixed time is defined by the two variables below. |
+| `SCRAPE_HOUR` | No | Scrape hour in the configured time zone. Default: `8`. |
+| `SCRAPE_MINUTE` | No | Scrape minute. Default: `0`. |
+| `ENABLE_DOCS` | No | Enables `/docs`, `/redoc`, and `/openapi.json`. Default: `false`. |
+| `TIMEZONE` | No | Time zone. Default: `America/Sao_Paulo`. |
+| `DOU_BASE_URL` | No | DOU reading endpoint. |
+| `REQUEST_TIMEOUT` | No | Timeout for external requests. |
 
-### Como as chaves da API são usadas
+### How API keys are used
 
-As chaves de leitura e scraping são chaves da **aplicação**, não do Telegram:
+The read and scrape keys are **application** keys, not Telegram keys:
 
 ```bash
 curl -H "X-API-Key: $READ_API_KEY" \
@@ -114,29 +114,29 @@ curl -X POST -H "X-API-Key: $SCRAPE_API_KEY" \
   "https://dou-leis-mps.onrender.com/api/scrape"
 ```
 
-Na interface web, informe a `READ_API_KEY` para consultar publicações e a `SCRAPE_API_KEY` para executar uma coleta manual. O token do Telegram nunca deve ser colocado nesses campos.
+In the web interface, provide `READ_API_KEY` to query publications and `SCRAPE_API_KEY` to run a manual scrape. The Telegram token must never be entered in these fields.
 
-## Configurar o Telegram
+## Configure Telegram
 
-1. Abra o `@BotFather` e crie um bot com `/newbot`.
-2. Guarde o token em `TELEGRAM_BOT_TOKEN`.
-3. Adicione o bot ao grupo ou canal.
-4. Promova-o a administrador com permissão para enviar mensagens.
-5. Configure o ID do destino em `TELEGRAM_CHAT_ID`.
+1. Open `@BotFather` and create a bot with `/newbot`.
+2. Store the token in `TELEGRAM_BOT_TOKEN`.
+3. Add the bot to the group or channel.
+4. Promote it to administrator with permission to send messages.
+5. Set the destination ID in `TELEGRAM_CHAT_ID`.
 
-Para um grupo privado, o ID normalmente começa com `-100`. Para obter o ID, envie uma mensagem no grupo e consulte `getUpdates` usando o token do bot. Em produção, prefira cadastrar o valor diretamente nos secrets do Render e não em arquivos locais.
+For a private group, the ID usually starts with `-100`. To obtain the ID, send a message in the group and query `getUpdates` using the bot token. In production, prefer storing the value directly in Render secrets rather than local files.
 
-A landing page tenta descobrir o endereço do grupo usando `getChat`, sem expor o token do bot ao navegador. O deploy atual usa `TELEGRAM_PUBLIC_URL=https://t.me/+81PSoHU2iPcwZWRh` para garantir que o botão “Entrar no grupo do Telegram” sempre apareça.
+The landing page tries to discover the group address using `getChat`, without exposing the bot token to the browser. The current deployment uses `TELEGRAM_PUBLIC_URL=https://t.me/+81PSoHU2iPcwZWRh` to ensure the **Entrar no grupo do Telegram** ("Join the Telegram group") button always appears.
 
-Para que novos integrantes vejam mensagens antigas, abra as informações do grupo no Telegram e acesse **Editar > Tipo do grupo > Histórico do chat para novos membros > Visível**. Essa opção pertence ao grupo e não pode ser alterada pela Bot API. Em canais, o histórico normalmente já fica disponível para novos inscritos.
+To let new members see older messages, open the group information in Telegram and go to **Edit > Group type > Chat history for new members > Visible**. This option belongs to the group and cannot be changed via the Bot API. In channels, history is usually available to new subscribers by default.
 
 ## API
 
-As rotas protegidas recebem a chave no cabeçalho `X-API-Key`. A chave nunca deve ser enviada na URL, pois URLs podem aparecer em históricos, logs e ferramentas de monitoramento.
+Protected routes receive the key in the `X-API-Key` header. The key must never be sent in the URL, because URLs can appear in history, logs, and monitoring tools.
 
 ### `GET /api/health`
 
-Endpoint público de saúde e configuração não sensível:
+Public health and non-sensitive configuration endpoint:
 
 ```json
 {
@@ -152,29 +152,29 @@ Endpoint público de saúde e configuração não sensível:
 }
 ```
 
-`telegram_configured: true` confirma apenas que token e chat ID foram cadastrados; não garante permissão de envio no grupo. O endpoint devolve HTTP 503 se o banco não estiver acessível, para que as rotinas de aquecimento e monitoramento detectem a indisponibilidade.
-`recent_checks` mostra até cinco checagens recentes (data, instante, situação e total encontrado), sem expor chaves nem mensagens de erro. Uma checagem com `found: 0` pode simplesmente significar que não houve Lei ou MP na edição consultada; `delivery_error` indica falha no envio ao Telegram. O painel inicial mostra o resultado da última checagem.
+`telegram_configured: true` only confirms that the token and chat ID have been set; it does not guarantee permission to send messages in the group. The endpoint returns HTTP 503 if the database is unreachable, so warm-up and monitoring routines can detect the outage.
+`recent_checks` shows up to five recent checks (date, timestamp, status, and total found), without exposing keys or error messages. A check with `found: 0` may simply mean there was no Law or Provisional Measure in the queried edition; `delivery_error` indicates a failure to send to Telegram. The landing page shows the result of the last check.
 
 ### `GET /api/laws`
 
-Lista publicações salvas. Exige `X-API-Key: READ_API_KEY`.
+Lists stored publications. Requires `X-API-Key: READ_API_KEY`.
 
-Parâmetros:
+Parameters:
 
-- `date=YYYY-MM-DD` filtra por data;
-- `limit=100` limita o resultado, entre 1 e 500.
+- `date=YYYY-MM-DD` filters by date;
+- `limit=100` limits the result, between 1 and 500.
 
 ### `POST /api/scrape`
 
-Executa coleta imediata. Exige `X-API-Key: SCRAPE_API_KEY`.
+Runs an immediate scrape. Requires `X-API-Key: SCRAPE_API_KEY`.
 
-Corpo opcional:
+Optional body:
 
 ```json
 {"date":"2026-09-20"}
 ```
 
-A resposta informa quantidade encontrada, quantidade nova e quantidade enviada ao Telegram:
+The response reports how many items were found, how many were new, and how many were sent to Telegram:
 
 ```json
 {"date":"2026-09-20","found":2,"new":2,"telegram_sent":2,"items":[]}
@@ -182,63 +182,63 @@ A resposta informa quantidade encontrada, quantidade nova e quantidade enviada a
 
 ### `GET /api/runs`
 
-Lista as últimas execuções do scraper. Exige `X-API-Key: READ_API_KEY`. O parâmetro `limit` aceita valores entre 1 e 100.
+Lists the latest scraper runs. Requires `X-API-Key: READ_API_KEY`. The `limit` parameter accepts values between 1 and 100.
 
 ### `GET /api/telegram-diagnostics`
 
-Exige `X-API-Key: SCRAPE_API_KEY`. Consulta o tipo do chat configurado, a situação do bot (`member`, `restricted` ou `administrator`) e as permissões de envio, sem devolver token, ID ou título do grupo. Use-o quando o Telegram responder que o bot não tem direito de publicar.
+Requires `X-API-Key: SCRAPE_API_KEY`. Checks the configured chat type, the bot's status (`member`, `restricted`, or `administrator`), and send permissions, without returning the token, ID, or group title. Use it when Telegram reports that the bot is not allowed to publish.
 
-As respostas da API usam `Cache-Control: no-store` para evitar que dados protegidos sejam armazenados por caches intermediários.
+API responses use `Cache-Control: no-store` to prevent protected data from being stored by intermediate caches.
 
-## Agendamento em produção
+## Production scheduling
 
-O Worker da Cloudflare recebe Cron Triggers às 09:50 e 09:57 (horário de Brasília; `50,57 12 * * *` em UTC). Ele consulta `/api/health` no Render para acordar a instância gratuita antes das 10:00. Não precisa de chave de API: a coleta continua protegida pelo servidor.
+The Cloudflare Worker receives Cron Triggers at 09:50 and 09:57 (Brasília time; `50,57 12 * * *` in UTC). It calls `/api/health` on Render to wake the free instance before 10:00. No API key is required: the scrape remains protected by the server.
 
-O serviço agenda a coleta e o envio ao Telegram diariamente às 10:00 usando `CronTrigger` no fuso `America/Sao_Paulo`. O workflow `.github/workflows/daily-scrape.yml` faz duas tentativas autenticadas de reserva às 10:17 e 10:47 (`17,47 13 * * *` em UTC). Publicações e entregas já registradas não são enviadas novamente. O agendamento do GitHub pode atrasar ou não disparar, por isso não é mais o único mecanismo diário.
+The service schedules the scrape and the Telegram delivery daily at 10:00 using a `CronTrigger` in the `America/Sao_Paulo` time zone. The `.github/workflows/daily-scrape.yml` workflow makes two authenticated backup attempts at 10:17 and 10:47 (`17,47 13 * * *` in UTC). Publications and deliveries already recorded are not sent again. GitHub's scheduler may be delayed or may not fire, so it is no longer the only daily mechanism.
 
-Se o Render não conseguir consultar `in.gov.br` (por exemplo, por timeout), o workflow busca a edição oficial diretamente no runner do GitHub e a envia ao endpoint autenticado `/api/scrape-html?date=AAAA-MM-DD`. Esse endpoint aceita apenas HTML com a data solicitada e `jsonArray`, limitado a 2 MB, e usa a mesma `SCRAPE_API_KEY`. Não armazene a chave no Worker ou na landing page.
+If Render cannot reach `in.gov.br` (for example, due to a timeout), the workflow fetches the official edition directly on the GitHub runner and sends it to the authenticated `/api/scrape-html?date=YYYY-MM-DD` endpoint. This endpoint accepts only HTML for the requested date and `jsonArray`, limited to 2 MB, and uses the same `SCRAPE_API_KEY`. Do not store the key in the Worker or on the landing page.
 
-No GitHub, configure estes secrets no repositório:
+On GitHub, configure these secrets in the repository:
 
-| Secret | Valor |
+| Secret | Value |
 | --- | --- |
 | `API_URL` | `https://dou-leis-mps.onrender.com` |
-| `SCRAPE_API_KEY` | A mesma chave configurada no Render |
+| `SCRAPE_API_KEY` | The same key configured on Render |
 
-Também é possível iniciar o workflow manualmente pela aba **Actions** usando **Run workflow**. Cada execução verifica a permissão do bot após a coleta; se ele estiver restrito ou removido, o job falha em vez de registrar um falso sucesso. O GitHub Actions usa permissões mínimas de leitura do repositório e não mantém credenciais do checkout.
+You can also start the workflow manually from the **Actions** tab using **Run workflow**. Each run checks the bot's permission after the scrape; if the bot is restricted or removed, the job fails instead of logging a false success. GitHub Actions uses minimal repository read permissions and does not retain checkout credentials.
 
-Para diagnosticar falhas, veja o resultado de **Actions → Scrape DOU daily** e os logs do Render. Um workflow concluído com `found: 0` não comprova que a edição não tinha leis; confira a fonte oficial se suspeitar de falha na extração.
-O serviço registra no log o início e o resultado do disparo das 10:00, e o endpoint público de saúde informa as últimas checagens sem revelar detalhes sensíveis. O GitHub Actions é uma reserva e seus disparos agendados podem atrasar ou não ocorrer; não use a ausência de mensagem no Telegram, isoladamente, como indicação de pane.
+To diagnose failures, check the **Actions → Scrape DOU daily** results and the Render logs. A workflow that finishes with `found: 0` does not prove the edition had no laws; check the official source if you suspect an extraction failure.
+The service logs the start and result of the 10:00 trigger, and the public health endpoint reports the latest checks without revealing sensitive details. GitHub Actions is a backup, and its scheduled triggers may be delayed or may not run; do not use the absence of a Telegram message, on its own, as an indication of failure.
 
-## Deploy no Render
+## Deploy on Render
 
-O arquivo `render.yaml` descreve o serviço web e o banco PostgreSQL. O fluxo usado neste projeto é:
+The `render.yaml` file describes the web service and the PostgreSQL database. The workflow used in this project is:
 
-1. Repositório no GitHub conectado ao Render.
-2. Web Service criado a partir do `render.yaml`.
-3. PostgreSQL criado no Render.
-4. `DATABASE_URL`, chaves da API e variáveis do Telegram cadastradas em **Environment**.
-5. Deploy automático após cada push na branch `main`.
+1. GitHub repository connected to Render.
+2. Web Service created from `render.yaml`.
+3. PostgreSQL created on Render.
+4. `DATABASE_URL`, API keys, and Telegram variables set under **Environment**.
+5. Automatic deploy after each push to the `main` branch.
 
-O plano gratuito pode colocar o web service em espera após inatividade. Por isso os Cron Triggers da Cloudflare devem permanecer ativos, com o GitHub Actions como reserva. **O PostgreSQL gratuito do Render expira em 30 dias. O banco atual expira em 20/10/2026 e precisa ser migrado ou atualizado para um plano pago antes dessa data.** O serviço gratuito não oferece backup gerenciado.
+The free plan may put the web service to sleep after inactivity. That is why the Cloudflare Cron Triggers must remain active, with GitHub Actions as a backup. **Render's free PostgreSQL expires after 30 days. The current database expires on October 20, 2026, and must be migrated or upgraded to a paid plan before that date.** The free service does not offer managed backups.
 
-### Migrar o banco antes do vencimento
+### Migrate the database before expiry
 
-Uma opção gratuita é criar um PostgreSQL no Neon. O Render continua hospedando a API; apenas `DATABASE_URL` muda. A migração deve preservar as três tabelas, inclusive `telegram_deliveries`, para evitar republicação de mensagens antigas.
+A free option is to create a PostgreSQL database on Neon. Render continues to host the API; only `DATABASE_URL` changes. The migration must preserve all three tables, including `telegram_deliveries`, to avoid republishing old messages.
 
-1. Crie um banco PostgreSQL de destino **vazio** e obtenha sua URL de conexão direta com SSL.
-2. Obtenha a **External Database URL** do banco atual no painel do Render. Não coloque nenhuma das URLs em commits, chats ou logs.
-3. Em um terminal com as duas URLs nas variáveis `SOURCE_DATABASE_URL` e `TARGET_DATABASE_URL`, execute `PYTHONPATH=. .venv/bin/python scripts/migrate_database.py`.
-4. Confira as contagens impressas para `publications`, `scrape_runs` e `telegram_deliveries`. O script verifica os registros copiados dentro de uma transação e **não altera o banco de origem**; recusa um destino que já tenha dados do bot.
-5. Atualize `DATABASE_URL` no serviço Render para a URL do novo banco, aguarde o deploy e verifique `/api/health` e uma execução manual do workflow. Mantenha o banco antigo intacto até confirmar a operação no novo banco.
+1. Create an **empty** destination PostgreSQL database and obtain its direct SSL connection URL.
+2. Obtain the **External Database URL** of the current database from the Render dashboard. Do not put either URL in commits, chats, or logs.
+3. In a terminal with both URLs in the `SOURCE_DATABASE_URL` and `TARGET_DATABASE_URL` variables, run `PYTHONPATH=. .venv/bin/python scripts/migrate_database.py`.
+4. Check the counts printed for `publications`, `scrape_runs`, and `telegram_deliveries`. The script verifies the copied records inside a transaction and **does not modify the source database**; it refuses a destination that already contains bot data.
+5. Update `DATABASE_URL` on the Render service to the new database URL, wait for the deploy, and verify `/api/health` and a manual workflow run. Keep the old database intact until you confirm the new one works.
 
-Não rode o script duas vezes no mesmo destino. Se a migração falhar, investigue a causa antes de mudar `DATABASE_URL` no Render. O script não deve imprimir senhas, mas as URLs devem ser geridas como segredos.
+Do not run the script twice against the same destination. If the migration fails, investigate the cause before changing `DATABASE_URL` on Render. The script should not print passwords, but the URLs must be handled as secrets.
 
-## Landing page no Cloudflare Workers
+## Landing page on Cloudflare Workers
 
-A landing page é publicada como asset estático no Cloudflare Workers. O Worker encaminha as rotas `/api/*` ao FastAPI no Render e acorda o serviço pelos Cron Triggers. No Render continuam a execução do scraper, o PostgreSQL e o agendamento diário. O endereço do grupo do Telegram está configurado nos botões da página.
+The landing page is published as a static asset on Cloudflare Workers. The Worker forwards `/api/*` routes to FastAPI on Render and wakes the service via Cron Triggers. Render continues to run the scraper, PostgreSQL, and the daily schedule. The Telegram group address is configured in the page buttons.
 
-Arquivos da integração: `wrangler.jsonc`, `cloudflare/worker.js`, `package.json` e `package-lock.json`. A página e seu JavaScript ficam em `app/static/`. Para desenvolver localmente e publicar:
+Integration files: `wrangler.jsonc`, `cloudflare/worker.js`, `package.json`, and `package-lock.json`. The page and its JavaScript live in `app/static/`. To develop locally and publish:
 
 ```bash
 npm install
@@ -246,11 +246,11 @@ npm run dev:worker
 npm run deploy:worker
 ```
 
-O Wrangler solicitará login na Cloudflare na primeira publicação. O Worker usa `BACKEND_URL` definido em `wrangler.jsonc`; altere essa variável somente se o serviço de API mudar de endereço. O deploy cria o hostname `radar-dou-leis-mps.<subdominio>.workers.dev`; depois, adicione um domínio personalizado pelo painel Cloudflare, se desejado.
+Wrangler will ask you to log in to Cloudflare on the first publish. The Worker uses `BACKEND_URL` defined in `wrangler.jsonc`; change this variable only if the API service moves to a different address. The deploy creates the hostname `radar-dou-leis-mps.<subdomain>.workers.dev`; afterwards, add a custom domain from the Cloudflare dashboard if desired.
 
-## Histórico de teste
+## Historical test
 
-Para validar uma janela histórica, execute a API uma vez para cada data desejada. Exemplo para 14 dias:
+To validate a historical window, run the API once for each desired date. Example for 14 days:
 
 ```bash
 for day in $(seq 0 13); do
@@ -263,60 +263,60 @@ for day in $(seq 0 13); do
 done
 ```
 
-Itens históricos ainda não enviados também podem ser publicados no Telegram, pois a aplicação evita duplicatas usando a tabela `telegram_deliveries`.
+Historical items that have not yet been sent can also be published to Telegram, because the application avoids duplicates using the `telegram_deliveries` table.
 
-Em 20/09/2026, a janela de 07/09/2026 a 20/09/2026 foi executada em produção: foram feitas 14 consultas, 4 publicações foram encontradas no DOU em 3 datas, nenhuma foi inserida como nova porque já estava no banco, e 2 entregas pendentes foram concluídas no Telegram. Isso confirmou o fluxo autenticado da aplicação sem republicar itens duplicados.
+On September 20, 2026, the window from September 7 to September 20, 2026 was run in production: 14 queries were made, 4 publications were found in the DOU on 3 dates, none was inserted as new because it was already in the database, and 2 pending deliveries were completed on Telegram. This confirmed the application's authenticated flow without republishing duplicate items.
 
-## Segurança
+## Security
 
-Medidas implementadas:
+Implemented measures:
 
-- `READ_API_KEY` e `SCRAPE_API_KEY` são distintas e comparadas com `secrets.compare_digest`.
-- A coleta manual (`POST /api/scrape`) e as consultas (`/api/laws` e `/api/runs`) exigem `X-API-Key`.
-- A documentação automática da FastAPI fica desativada por padrão em produção.
-- O servidor valida o cabeçalho `Host` com `ALLOWED_HOSTS`.
-- A aplicação envia `Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` e HSTS quando acessada por HTTPS.
-- Dados de API não são armazenados em cache.
-- Links coletados e enviados ao Telegram são aceitos apenas quando usam HTTPS e pertencem a `in.gov.br` ou `www.in.gov.br`.
-- O frontend escapa texto antes de inserir conteúdo retornado pela API e valida novamente o domínio do link.
-- A aplicação não usa cookies de autenticação; por isso, o fluxo de API por cabeçalho não depende de sessão nem de CSRF.
+- `READ_API_KEY` and `SCRAPE_API_KEY` are distinct and compared with `secrets.compare_digest`.
+- Manual scrapes (`POST /api/scrape`) and queries (`/api/laws` and `/api/runs`) require `X-API-Key`.
+- FastAPI's automatic documentation is disabled by default in production.
+- The server validates the `Host` header with `ALLOWED_HOSTS`.
+- The application sends `Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, and HSTS when accessed over HTTPS.
+- API data is not cached.
+- Links collected and sent to Telegram are accepted only when they use HTTPS and belong to `in.gov.br` or `www.in.gov.br`.
+- The frontend escapes text before inserting content returned by the API and re-validates the link domain.
+- The application does not use authentication cookies; therefore, the header-based API flow does not depend on sessions or CSRF.
 
-Boas práticas operacionais:
+Operational best practices:
 
-- Não commite `.env`, tokens, chaves de API ou URLs de banco com senha.
-- Use chaves longas, aleatórias e diferentes para leitura e scraping.
-- Mantenha o `TELEGRAM_BOT_TOKEN` somente no ambiente do Render. O GitHub Actions não precisa desse token; ele usa apenas a `SCRAPE_API_KEY` para acionar a API.
-- Se uma chave ou token for compartilhado, revogue-o e gere outro. O token do Telegram que foi compartilhado durante a configuração deve ser rotacionado no `@BotFather` antes de uma operação pública.
-- Revise periodicamente os logs do Render e as execuções do GitHub Actions.
-- O link publicado pelo bot aponta para o DOU; a fonte oficial deve ser lida antes de qualquer uso jurídico.
+- Do not commit `.env`, tokens, API keys, or database URLs containing passwords.
+- Use long, random, distinct keys for reading and scraping.
+- Keep `TELEGRAM_BOT_TOKEN` only in the Render environment. GitHub Actions does not need this token; it only uses `SCRAPE_API_KEY` to call the API.
+- If a key or token is shared, revoke it and generate a new one. The Telegram token that was shared during setup must be rotated in `@BotFather` before a public operation.
+- Periodically review Render logs and GitHub Actions runs.
+- The link published by the bot points to the DOU; the official source must be read before any legal use.
 
-### Dependências
+### Dependencies
 
-`requirements.txt` contém apenas dependências de runtime. `requirements-dev.txt` adiciona ferramentas de teste e auditoria. Para verificar vulnerabilidades conhecidas:
+`requirements.txt` contains only runtime dependencies. `requirements-dev.txt` adds testing and auditing tools. To check for known vulnerabilities:
 
 ```bash
 pip install -r requirements-dev.txt
 pip-audit -r requirements.txt
 ```
 
-Atualize as dependências quando o auditor indicar uma versão corrigida e rode toda a suíte de testes antes do deploy.
+Update dependencies when the auditor reports a fixed version and run the full test suite before deploying.
 
-## Estrutura do projeto
+## Project structure
 
 ```text
 app/
-  cli.py              # execução via terminal
-  config.py           # configuração por ambiente
-  db.py               # tabelas e persistência
-  main.py             # FastAPI e agendamento
-  models.py           # modelo de publicação
-  scraper.py          # coleta e parsing do DOU
-  telegram.py         # envio e deduplicação no Telegram
+  cli.py              # command-line execution
+  config.py           # environment configuration
+  db.py               # tables and persistence
+  main.py             # FastAPI and scheduling
+  models.py           # publication model
+  scraper.py          # DOU fetching and parsing
+  telegram.py         # Telegram delivery and deduplication
   static/index.html   # landing page
-  static/app.js       # status, contador e área de operação
-cloudflare/worker.js  # assets e proxy da API para o Render
-wrangler.jsonc        # configuração do Cloudflare Worker
-tests/                # testes automatizados
-scripts/migrate_database.py # migração PostgreSQL sem apagar a origem
-render.yaml           # configuração do Render
+  static/app.js       # status, countdown, and operations area
+cloudflare/worker.js  # assets and API proxy to Render
+wrangler.jsonc        # Cloudflare Worker configuration
+tests/                # automated tests
+scripts/migrate_database.py # PostgreSQL migration without deleting the source
+render.yaml           # Render configuration
 ```
